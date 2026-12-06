@@ -75,7 +75,7 @@ examples:
         #address-cells = <1>;
         #size-cells = <0>;
 
-        adc@0{
+        adc@0 {
             compatible = "adi,ad4858";
             reg = <0>;
             spi-max-frequency = <10000000>;
@@ -84,7 +84,7 @@ examples:
             clock-names = "scki";
             dmas = <&rx_dma 0>;
             dma-names = "rx";
-            pwms = <&axi_pwm_gen 0 0>;
+            pwms = <&axi_pwm_gen 0 0 0>;
             pwm-names = "cnv";
         };
     };

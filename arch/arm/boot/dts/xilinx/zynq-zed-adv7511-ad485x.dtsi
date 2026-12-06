@@ -38,7 +38,7 @@
 		};
 	};
 
-	ref_clk: clk@0x44000000 {
+	ref_clk: clk@44000000 {
 		compatible = "adi,axi-clkgen-2.00.a";
 		reg = <0x44000000 0x10000>;
 		#clock-cells = <0>;
@@ -47,15 +47,15 @@
 		clock-output-names = "ref_clk";
 	};
 
-	axi_pwm_gen: pwm@0x43d00000 {
+	axi_pwm_gen: pwm@43d00000 {
 		compatible = "adi,axi-pwmgen-2.00.a";
 		reg = <0x43d00000 0x1000>;
-		label = "cnv";
-		#pwm-cells = <2>;
+		#pwm-cells = <3>;
 		clocks = <&ref_clk>;
+		clock-names = "axi";
 	};
 
-	ad4858@0x43c00000 {
+	adc@43c00000 {
 		compatible = "adi,axi-adc-legacy-10.0.a";
 		reg = <0x43c00000 0x10000>;
 		dmas = <&rx_dma 0>;
@@ -67,7 +67,7 @@
 &spi0 {
 	status = "okay";
 
-	ad485x: adc@0{
+	ad485x: adc@0 {
 		reg = <0>;
 		spi-max-frequency = <10000000>;
 		refin-supply = <&refin>;
@@ -75,7 +75,7 @@
 		clock-names = "scki";
 		dmas = <&rx_dma 0>;
 		dma-names = "rx";
-		pwms = <&axi_pwm_gen 0 0>;
+		pwms = <&axi_pwm_gen 0 0 0>;
 		pwm-names = "cnv";
 	};
 };
