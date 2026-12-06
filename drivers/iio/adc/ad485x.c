@@ -70,7 +70,7 @@
 #define AD485X_REG_CHX_UR(ch)		(AD485X_REG_CHX_OR(ch) + 0x04)
 #define AD485X_REG_CHX_TESTPAT(ch)	(AD485X_REG_CHX_UR(ch) + 0x03)
 
-#define AD485X_MSK_OS_RATIO		GENMASK(0, 3)
+#define AD485X_MSK_OS_RATIO		GENMASK(3, 0)
 
 #define AD485X_SW_RESET			(BIT(7) | BIT(0))
 #define AD485X_SDO_ENABLE		BIT(4)
@@ -159,7 +159,7 @@ struct ad485x_state {
 
 static const char *const ad485x_os_ratios[] = {
 	"DISABLED", "2", "4", "8", "16", "32", "64", "128", "256", "512",
-	"1024", "2048", "4096", "8192", "16384", "32786", "65536"
+	"1024", "2048", "4096", "8192", "16384", "32768", "65536"
 };
 
 static const char *const ad4858_packet_fmts[] = {
@@ -265,8 +265,11 @@ static int ad485x_get_oversampling_ratio(struct iio_dev *indio_dev,
 	int ret;
 
 	ret = ad485x_spi_reg_read(adc, AD485X_REG_OVERSAMPLE, &val);
+	if (ret)
+		return ret;
+
 	if (val & AD485X_OS_EN)
-		return (val & 0xF) + 1;
+		return (val & AD485X_MSK_OS_RATIO) + 1;
 
 	return 0;
 }
@@ -918,13 +921,15 @@ static int ad485x_read_raw(struct iio_dev *indio_dev,
 					  &softspan);
 		if (ret)
 			return ret;
-		*val = ad485x_softspan_range_mv[softspan];
+		*val = ad485x_softspan_range_mv[softspan & AD485X_MSK_OS_RATIO];
 		*val2 = (1 << chan->scan_type.realbits) * 1000;
 		return IIO_VAL_FRACTIONAL;
 	case IIO_CHAN_INFO_CALIBBIAS:
 		return ad485x_get_calibbias(adc, chan->channel, val, val2);
 	case IIO_CHAN_INFO_CALIBPHASE:
-		ad485x_get_phase(adc, chan->channel, val);
+		ret = ad485x_get_phase(adc, chan->channel, val);
+		if (ret)
+			return ret;
 		return IIO_VAL_INT;
 	default:
 		return -EINVAL;
@@ -976,7 +981,7 @@ static void ad485x_clk_disable(void *data)
 	clk_disable_unprepare(data);
 }
 
-static void ad485x_pwm_diasble(void *data)
+static void ad485x_pwm_disable(void *data)
 {
 	pwm_disable(data);
 }
@@ -1349,7 +1354,7 @@ static int ad485x_probe(struct spi_device *spi)
 	if (IS_ERR(adc->cnv))
 		return PTR_ERR(adc->cnv);
 
-	ret = devm_add_action_or_reset(&spi->dev, ad485x_pwm_diasble,
+	ret = devm_add_action_or_reset(&spi->dev, ad485x_pwm_disable,
 				       adc->cnv);
 	if (ret)
 		return ret;
