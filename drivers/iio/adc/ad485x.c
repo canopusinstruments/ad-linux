@@ -713,9 +713,9 @@ static int ad485x_get_phase(struct ad485x_state *adc, int addr, int *val)
 	return 0;
 }
 
-static ssize_t ad485x_spi_status_show(struct device *dev,
-				      struct device_attribute *attr,
-				      char *buf)
+static ssize_t spi_status_show(struct device *dev,
+			       struct device_attribute *attr,
+			       char *buf)
 {
 	struct axiadc_converter *conv = dev_get_drvdata(dev);
 	struct ad485x_state *adc = conv->phy;
@@ -749,11 +749,11 @@ static ssize_t ad485x_spi_status_show(struct device *dev,
 	return len;
 }
 
-static DEVICE_ATTR_RO(ad485x_spi_status);
+static DEVICE_ATTR_RO(spi_status);
 
-static ssize_t ad485x_device_status_show(struct device *dev,
-					 struct device_attribute *attr,
-					 char *buf)
+static ssize_t device_status_show(struct device *dev,
+				  struct device_attribute *attr,
+				  char *buf)
 {
 	struct axiadc_converter *conv = dev_get_drvdata(dev);
 	struct ad485x_state *adc = conv->phy;
@@ -788,7 +788,15 @@ static ssize_t ad485x_device_status_show(struct device *dev,
 	return len;
 }
 
-static DEVICE_ATTR_RO(ad485x_device_status);
+static DEVICE_ATTR_RO(device_status);
+
+static struct attribute *ad485x_attrs[] = {
+	&dev_attr_spi_status.attr,
+	&dev_attr_device_status.attr,
+	NULL,
+};
+
+ATTRIBUTE_GROUPS(ad485x);
 
 /* Product ID lookup table indexed by ad485x_type enum */
 static const unsigned int ad485x_product_ids[] = {
@@ -1364,9 +1372,6 @@ static int ad485x_probe(struct spi_device *spi)
 	conv->read_label = &ad485x_read_label;
 	conv->phy = adc;
 
-	device_create_file(&spi->dev, &dev_attr_ad485x_spi_status);
-	device_create_file(&spi->dev, &dev_attr_ad485x_device_status);
-
 	return 0;
 }
 
@@ -1403,6 +1408,7 @@ static struct spi_driver ad485x_driver = {
 	.driver = {
 		.name   = "ad485x",
 		.of_match_table = ad485x_of_match,
+		.dev_groups = ad485x_groups,
 	},
 	.id_table = ad485x_spi_id,
 };
