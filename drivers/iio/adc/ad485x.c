@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-3-Clause)
 /*
  * Analog Devices AD485X DAS driver
  *
@@ -1409,7 +1409,5 @@ static struct spi_driver ad485x_driver = {
 module_spi_driver(ad485x_driver);
 
 MODULE_AUTHOR("Sergiu Cuciurean <sergiu.cuciurean@analog.com>");
-MODULE_AUTHOR("Dragos Bogdan <dragos.bogdan@analog.com>");
-MODULE_AUTHOR("Antoniu Miclaus <antoniu.miclaus@analog.com>");
 MODULE_DESCRIPTION("Analog Devices AD485X DAS driver");
-MODULE_LICENSE("GPL");
+MODULE_LICENSE("Dual BSD/GPL");
