@@ -71,6 +71,7 @@
 #define AD485X_REG_CHX_TESTPAT(ch)	(AD485X_REG_CHX_UR(ch) + 0x03)
 
 #define AD485X_MSK_OS_RATIO		GENMASK(3, 0)
+#define AD485X_MSK_SOFTSPAN		GENMASK(3, 0)
 
 #define AD485X_SW_RESET			(BIT(7) | BIT(0))
 #define AD485X_SDO_ENABLE		BIT(4)
@@ -921,7 +922,7 @@ static int ad485x_read_raw(struct iio_dev *indio_dev,
 					  &softspan);
 		if (ret)
 			return ret;
-		*val = ad485x_softspan_range_mv[softspan & AD485X_MSK_OS_RATIO];
+		*val = ad485x_softspan_range_mv[softspan & AD485X_MSK_SOFTSPAN];
 		*val2 = (1 << chan->scan_type.realbits) * 1000;
 		return IIO_VAL_FRACTIONAL;
 	case IIO_CHAN_INFO_CALIBBIAS:
