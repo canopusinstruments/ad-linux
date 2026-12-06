@@ -25,7 +25,7 @@
 #include <linux/pwm.h>
 #include <linux/regulator/consumer.h>
 #include <linux/of.h>
-#include <linux/of_device.h>
+#include <linux/spi/spi.h>
 
 #include "cf_axi_adc.h"
 
@@ -1283,7 +1283,7 @@ static int ad485x_probe(struct spi_device *spi)
 	struct ad485x_state *adc;
 	int ret;
 
-	info = of_device_get_match_data(&spi->dev);
+	info = spi_get_device_match_data(spi);
 	if (!info)
 		return -ENODEV;
 
