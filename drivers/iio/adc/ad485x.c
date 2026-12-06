@@ -1355,6 +1355,7 @@ static int ad485x_probe(struct spi_device *spi)
 	conv->spi = spi;
 	conv->clk = adc->sampl_clk;
 	conv->chip_info = info;
+	conv->use_chip_info_name = true;
 	conv->adc_output_mode = AD485X_AXI_ADC_TWOS_COMPLEMENT;
 	conv->reg_access = &ad485x_reg_access;
 	conv->write_raw = &ad485x_write_raw;
