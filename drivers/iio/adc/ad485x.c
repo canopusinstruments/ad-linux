@@ -84,7 +84,8 @@
 #define AD485X_OS_EN			BIT(7)
 
 #define AD485X_INT_REF_VOLTAGE_MV	4096
-#define AD485X_T_CNVH_NS		40
+/* tCNVH is 40 ns or more; the PWM rounds down, by up to 10 ns at 100 MHz */
+#define AD485X_T_CNVH_NS		50
 
 #define AD485X_STATUS_ADDRESS_INVALID	BIT(0)
 #define AD485X_STATUS_WR_TO_RD_ONLY	BIT(2)
@@ -212,6 +213,33 @@ static int ad485x_spi_reg_read(struct ad485x_state *adc, unsigned int addr,
 	return 0;
 }
 
+/*
+ * The PWM rounds a period down to whole clocks, so a clock rate a hertz below
+ * nominal makes it a whole clock short: 99 clocks, not 100, for 1000 ns at
+ * 99999999 Hz. Return the period to ask for to get the nearest one instead.
+ */
+static int ad485x_nearest_period(struct ad485x_state *adc, u64 *period_ns)
+{
+	struct pwm_waveform wf = {
+		.period_length_ns = *period_ns,
+		.duty_length_ns = AD485X_T_CNVH_NS,
+	};
+	int ret;
+
+	ret = pwm_round_waveform_might_sleep(adc->cnv, &wf);
+	if (ret < 0)
+		return ret;
+
+	/*
+	 * Ask for as much more as the PWM falls short: that reaches the next
+	 * clock when the next clock is the nearer one.
+	 */
+	if (wf.period_length_ns < *period_ns)
+		*period_ns += *period_ns - wf.period_length_ns;
+
+	return 0;
+}
+
 static int ad485x_set_sampling_freq(struct ad485x_state *adc, unsigned int freq)
 {
 	struct pwm_state cnv_state = {
@@ -220,10 +248,16 @@ static int ad485x_set_sampling_freq(struct ad485x_state *adc, unsigned int freq)
 	};
 	int ret;
 
+	if (!freq)
+		return -EINVAL;
+
 	if (freq > ad485x_throughput[adc->type])
 		freq = ad485x_throughput[adc->type];
 
 	cnv_state.period = DIV_ROUND_CLOSEST_ULL(1000000000, freq);
+	ret = ad485x_nearest_period(adc, &cnv_state.period);
+	if (ret)
+		return ret;
 
 	ret = pwm_apply_might_sleep(adc->cnv, &cnv_state);
 	if (ret)
