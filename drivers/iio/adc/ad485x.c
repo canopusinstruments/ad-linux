@@ -903,13 +903,19 @@ static int ad485x_read_raw(struct iio_dev *indio_dev,
 	struct axiadc_state *st = iio_priv(conv->indio_dev);
 	struct ad485x_state *adc = conv->phy;
 	unsigned int softspan;
+	unsigned int ctrl;
 	int ret;
 
 	switch (info) {
 	case IIO_CHAN_INFO_RAW:
-		axiadc_write(st, ADI_REG_CHAN_CNTRL(chan->channel), ADI_ENABLE);
+		/* Leave the channel as it was: others may be using its samples */
+		ctrl = axiadc_read(st, ADI_REG_CHAN_CNTRL(chan->channel));
+		if (!(ctrl & ADI_ENABLE))
+			axiadc_write(st, ADI_REG_CHAN_CNTRL(chan->channel),
+				     ctrl | ADI_ENABLE);
 		*val = axiadc_read(st, (0x0408 + (chan->channel) * 0x40));
-		axiadc_write(st, ADI_REG_CHAN_CNTRL(chan->channel), 0);
+		if (!(ctrl & ADI_ENABLE))
+			axiadc_write(st, ADI_REG_CHAN_CNTRL(chan->channel), ctrl);
 		return IIO_VAL_INT;
 	case IIO_CHAN_INFO_SAMP_FREQ:
 		*val = adc->sampling_freq;
@@ -1098,9 +1104,10 @@ static int ad485x_post_setup(struct iio_dev *indio_dev)
 			 i, opt_delay);
 	}
 
-	for (i = 0; i < conv->chip_info->num_channels; i++)
-		axiadc_write(st, ADI_REG_CHAN_CNTRL(i), 0);
-
+	/*
+	 * The channels stay enabled: logic in the FPGA can take their samples
+	 * without an IIO buffer, and only a buffer would enable them again.
+	 */
 	axiadc_write(st, AD485X_AXI_REG_CNTRL_3, 0);
 	ret = ad485x_spi_reg_write(adc, AD485X_REG_PACKET, 0);
 	if (ret)
