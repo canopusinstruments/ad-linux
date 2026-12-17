@@ -84,8 +84,8 @@
 #define AD485X_OS_EN			BIT(7)
 
 #define AD485X_INT_REF_VOLTAGE_MV	4096
-/* tCNVH is 40 ns or more; the PWM rounds down, by up to 10 ns at 100 MHz */
-#define AD485X_T_CNVH_NS		50
+#define AD485X_T_CNVH_NS		40
+#define AD485X_CNV_ROUND_TRIES		16
 
 #define AD485X_STATUS_ADDRESS_INVALID	BIT(0)
 #define AD485X_STATUS_WR_TO_RD_ONLY	BIT(2)
@@ -214,53 +214,67 @@ static int ad485x_spi_reg_read(struct ad485x_state *adc, unsigned int addr,
 }
 
 /*
- * The PWM rounds a period down to whole clocks, so a clock rate a hertz below
- * nominal makes it a whole clock short: 99 clocks, not 100, for 1000 ns at
- * 99999999 Hz. Return the period to ask for to get the nearest one instead.
+ * The PWM rounds a period and a high time down to whole clocks of its input,
+ * and Linux may run that clock a hertz slow: at 99999999 Hz, 1000 ns becomes
+ * 99 clocks and 40 ns becomes 3. Ask for the period nearest the rate, no
+ * shorter than the ADC's shortest cycle, and a high time of at least tCNVH.
  */
-static int ad485x_nearest_period(struct ad485x_state *adc, u64 *period_ns)
-{
-	struct pwm_waveform wf = {
-		.period_length_ns = *period_ns,
-		.duty_length_ns = AD485X_T_CNVH_NS,
-	};
-	int ret;
-
-	ret = pwm_round_waveform_might_sleep(adc->cnv, &wf);
-	if (ret < 0)
-		return ret;
-
-	/*
-	 * Ask for as much more as the PWM falls short: that reaches the next
-	 * clock when the next clock is the nearer one.
-	 */
-	if (wf.period_length_ns < *period_ns)
-		*period_ns += *period_ns - wf.period_length_ns;
-
-	return 0;
-}
-
 static int ad485x_set_sampling_freq(struct ad485x_state *adc, unsigned int freq)
 {
-	struct pwm_state cnv_state = {
-		.duty_cycle = AD485X_T_CNVH_NS,
-		.enabled = true,
-	};
-	int ret;
+	unsigned long max_freq = ad485x_throughput[adc->type];
+	u64 min_period_ns = DIV_ROUND_UP_ULL(NSEC_PER_SEC, max_freq);
+	u64 period_step = 0, duty_step = 0;
+	struct pwm_waveform req, wf;
+	int ret, i;
 
 	if (!freq)
 		return -EINVAL;
 
-	if (freq > ad485x_throughput[adc->type])
-		freq = ad485x_throughput[adc->type];
+	if (freq > max_freq)
+		freq = max_freq;
 
-	cnv_state.period = DIV_ROUND_CLOSEST_ULL(1000000000, freq);
-	ret = ad485x_nearest_period(adc, &cnv_state.period);
-	if (ret)
+	req = (struct pwm_waveform) {
+		.period_length_ns = DIV_ROUND_CLOSEST_ULL(NSEC_PER_SEC, freq),
+		.duty_length_ns = AD485X_T_CNVH_NS,
+	};
+
+	/* Ask for as much more as the rounding takes off: the nearest clock */
+	wf = req;
+	ret = pwm_round_waveform_might_sleep(adc->cnv, &wf);
+	if (ret < 0)
 		return ret;
 
-	ret = pwm_apply_might_sleep(adc->cnv, &cnv_state);
-	if (ret)
+	if (wf.period_length_ns < req.period_length_ns)
+		req.period_length_ns += req.period_length_ns -
+					wf.period_length_ns;
+
+	/* Raise what is still short, by its shortfall, doubled on each try */
+	for (i = 0; i < AD485X_CNV_ROUND_TRIES; i++) {
+		wf = req;
+		ret = pwm_round_waveform_might_sleep(adc->cnv, &wf);
+		if (ret < 0)
+			return ret;
+
+		if (wf.period_length_ns >= min_period_ns &&
+		    wf.duty_length_ns >= AD485X_T_CNVH_NS)
+			break;
+
+		if (wf.period_length_ns < min_period_ns) {
+			period_step = max(min_period_ns - wf.period_length_ns,
+					  2 * period_step);
+			req.period_length_ns += period_step;
+		}
+		if (wf.duty_length_ns < AD485X_T_CNVH_NS) {
+			duty_step = max(AD485X_T_CNVH_NS - wf.duty_length_ns,
+					2 * duty_step);
+			req.duty_length_ns += duty_step;
+		}
+	}
+	if (i == AD485X_CNV_ROUND_TRIES)
+		return -ERANGE;
+
+	ret = pwm_set_waveform_might_sleep(adc->cnv, &req, false);
+	if (ret < 0)
 		return ret;
 
 	adc->sampling_freq = freq;
@@ -938,18 +952,21 @@ static int ad485x_read_raw(struct iio_dev *indio_dev,
 	struct ad485x_state *adc = conv->phy;
 	unsigned int softspan;
 	unsigned int ctrl;
+	bool on;
 	int ret;
 
 	switch (info) {
 	case IIO_CHAN_INFO_RAW:
-		/* Leave the channel as it was: others may be using its samples */
+		/* Leave the enable as it was: the FPGA may use the samples */
 		ctrl = axiadc_read(st, ADI_REG_CHAN_CNTRL(chan->channel));
-		if (!(ctrl & ADI_ENABLE))
+		on = ctrl & ADI_ENABLE;
+		if (!on)
 			axiadc_write(st, ADI_REG_CHAN_CNTRL(chan->channel),
 				     ctrl | ADI_ENABLE);
 		*val = axiadc_read(st, (0x0408 + (chan->channel) * 0x40));
-		if (!(ctrl & ADI_ENABLE))
-			axiadc_write(st, ADI_REG_CHAN_CNTRL(chan->channel), ctrl);
+		if (!on)
+			axiadc_write(st, ADI_REG_CHAN_CNTRL(chan->channel),
+				     ctrl);
 		return IIO_VAL_INT;
 	case IIO_CHAN_INFO_SAMP_FREQ:
 		*val = adc->sampling_freq;
